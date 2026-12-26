@@ -30,6 +30,9 @@ if ( ! class_exists( 'AskaiWP_Admin_Core' ) ) {
 
 			// Register settings fields.
 			add_action( 'admin_init', array( $this, 'askai_register_settings' ) );
+
+			// Warn about a key that version 1.0.0 made public.
+			add_action( 'admin_notices', array( $this, 'askai_old_key_notice' ) );
 		}
 
 		/**
@@ -111,59 +114,118 @@ if ( ! class_exists( 'AskaiWP_Admin_Core' ) ) {
 				)
 			);
 
-			// Gemini AI Section.
-			add_settings_section(
-				'askaiwp_settings_gemini_section',
-				esc_html__( 'Gemini AI', 'askaiwp' ),
-				array( $this, 'askai_setting_section_cb' ),
-				'askaiwp',
-				array(
-					'description' => esc_html__( 'Gemini Settings for your AI Chatbox.', 'askaiwp' ),
-				)
-			);
-
-			// Gemini AI fields.
-			add_settings_field(
-				'gemini_api_key',
-				esc_html__( 'API key', 'askaiwp' ),
-				array( $this, 'askai_setting_field_callback' ),
-				'askaiwp',
-				'askaiwp_settings_gemini_section',
-				array(
-					'name'        => 'gemini_api_key',
-					'class'       => 'regular-text',
-					'type'        => 'password',
-					'description' => __( 'Get Gemini key from <a href="https://aistudio.google.com/app/apikey" target="_blank">here</a>', 'askaiwp' ),
-				)
-			);
-
-			add_settings_field(
-				'gemini_model',
-				esc_html__( 'Model', 'askaiwp' ),
-				array( $this, 'askai_setting_field_callback' ),
-				'askaiwp',
-				'askaiwp_settings_gemini_section',
-				array(
-					'name'        => 'gemini_model',
-					'class'       => 'regular-text',
-					'type'        => 'select',
-					'options'     => $this->askai_gemini_models(),
-					'description' => esc_html__( 'Select model as per your choice. If you don\'t know what to choose, set "Gemini 1.5 Flash". SAVE API KEY first if you DON\'T see the mode list.', 'askaiwp' ),
-				)
-			);
-
 			add_settings_field(
 				'gemini_prompt',
 				esc_html__( 'Prompt', 'askaiwp' ),
 				array( $this, 'askai_setting_field_callback' ),
 				'askaiwp',
-				'askaiwp_settings_gemini_section',
+				'askaiwp_settings_general_section',
 				array(
 					'name'        => 'gemini_prompt',
 					'class'       => 'large-text',
 					'type'        => 'textarea',
-					'description' => esc_html__( 'Set prompt for Gemini.', 'askaiwp' ),
+					'description' => esc_html__( 'Instructions for the AI. Leave empty to use the default.', 'askaiwp' ),
 				)
+			);
+
+			add_settings_field(
+				'daily_limit',
+				esc_html__( 'Daily limit', 'askaiwp' ),
+				array( $this, 'askai_setting_field_callback' ),
+				'askaiwp',
+				'askaiwp_settings_general_section',
+				array(
+					'name'        => 'daily_limit',
+					'class'       => 'small-text',
+					'type'        => 'number',
+					'default'     => AskaiWP_REST::DEFAULT_DAILY_LIMIT,
+					'description' => esc_html__( 'How many questions all visitors together can ask per day. This protects you from high AI costs. Set 0 for no limit.', 'askaiwp' ),
+				)
+			);
+
+			$this->askai_register_connector_settings();
+		}
+
+		/**
+		 * Register the choice of AI connector.
+		 *
+		 * @return void
+		 */
+		private function askai_register_connector_settings() {
+
+			$providers = AskaiWP_AI::get_providers();
+			$chosen    = AskaiWP_AI::get_setting( 'ai_provider' );
+			$link      = '<a href="' . esc_url( admin_url( 'options-connectors.php' ) ) . '">' . esc_html__( 'Settings > Connectors', 'askaiwp' ) . '</a>';
+
+			if ( ! wp_supports_ai() ) {
+				$status = esc_html__( 'AI features are turned off on this site, so the chat is hidden.', 'askaiwp' );
+			} elseif ( $providers ) {
+				/* translators: 1: Names of AI providers. 2: Link to the Connectors page. */
+				$status = sprintf( esc_html__( 'Ready to use: %1$s. Manage them in %2$s.', 'askaiwp' ), esc_html( implode( ', ', $providers ) ), $link );
+			} else {
+				/* translators: %s: Link to the Connectors page. */
+				$status = sprintf( esc_html__( 'No AI provider is ready. Install one and add its API key in %s.', 'askaiwp' ), $link );
+			}
+
+			// Keep showing a choice that stopped working, so that it can be changed.
+			if ( $chosen && ! isset( $providers[ $chosen ] ) ) {
+				/* translators: %s: ID of an AI provider. */
+				$providers[ $chosen ] = sprintf( __( '%s (not ready)', 'askaiwp' ), $chosen );
+			}
+
+			add_settings_section(
+				'askaiwp_settings_connector_section',
+				esc_html__( 'AI provider', 'askaiwp' ),
+				array( $this, 'askai_setting_section_cb' ),
+				'askaiwp',
+				array( 'description' => $status )
+			);
+
+			add_settings_field(
+				'ai_provider',
+				esc_html__( 'Provider', 'askaiwp' ),
+				array( $this, 'askai_setting_field_callback' ),
+				'askaiwp',
+				'askaiwp_settings_connector_section',
+				array(
+					'name'        => 'ai_provider',
+					'class'       => 'regular-text',
+					'type'        => 'select',
+					'empty'       => __( 'Automatic', 'askaiwp' ),
+					'options'     => $providers,
+					'description' => esc_html__( 'Questions and page content are sent to this provider. Automatic lets WordPress choose one.', 'askaiwp' ),
+				)
+			);
+		}
+
+		/**
+		 * Tell owners who saved a Gemini key in version 1.0.0 what to do.
+		 *
+		 * The old key is deleted when the settings are saved, and then this notice goes away.
+		 *
+		 * @return void
+		 */
+		public function askai_old_key_notice() {
+
+			$screen = get_current_screen();
+
+			if (
+				! AskaiWP_AI::get_setting( 'gemini_api_key' )
+				|| ! current_user_can( 'manage_options' )
+				|| ! $screen || ! in_array( $screen->id, array( 'dashboard', 'plugins', 'settings_page_askaiwp' ), true )
+			) {
+				return;
+			}
+
+			echo wp_sprintf(
+				'<div class="notice notice-warning"><p><strong>%1$s</strong> %2$s</p><p><a href="https://aistudio.google.com/app/apikey" target="_blank">%3$s</a> | <a href="%4$s">%5$s</a> | <a href="%6$s">%7$s</a></p></div>',
+				esc_html__( 'AskaiWP now uses the AI providers in Settings > Connectors.', 'askaiwp' ),
+				esc_html__( 'Your old Gemini API key is no longer used. Version 1.0.0 included it in your public pages, where visitors could read it, so delete it in Google AI Studio. Then set up a provider in Connectors with a new key, and save the AskaiWP settings to remove the old key from this site.', 'askaiwp' ),
+				esc_html__( 'Google AI Studio', 'askaiwp' ),
+				esc_url( admin_url( 'options-connectors.php' ) ),
+				esc_html__( 'Connectors', 'askaiwp' ),
+				esc_url( admin_url( 'options-general.php?page=askaiwp' ) ),
+				esc_html__( 'AskaiWP settings', 'askaiwp' )
 			);
 		}
 
@@ -184,8 +246,15 @@ if ( ! class_exists( 'AskaiWP_Admin_Core' ) ) {
 			foreach ( $input as $key => $value ) {
 
 				switch ( $key ) {
+					case 'gemini_api_key':
+					case 'gemini_model':
+						// Not used since Connectors.
+						break;
 					case 'gemini_prompt':
 						$sanitized[ $key ] = sanitize_textarea_field( $value );
+						break;
+					case 'daily_limit':
+						$sanitized[ $key ] = '' === trim( $value ) ? '' : (string) absint( $value );
 						break;
 					default:
 						$sanitized[ $key ] = sanitize_text_field( $value );
@@ -218,13 +287,14 @@ if ( ! class_exists( 'AskaiWP_Admin_Core' ) ) {
 
 			$field_name = $args['name'];
 			$settings   = get_option( 'askaiwp_setting' );
-			$value      = isset( $settings[ $field_name ] ) ? $settings[ $field_name ] : '';
+			$default    = isset( $args['default'] ) ? $args['default'] : '';
+			$value      = isset( $settings[ $field_name ] ) && '' !== $settings[ $field_name ] ? $settings[ $field_name ] : $default;
 			$class      = $args['class'];
 
 			switch ( $args['type'] ) {
 
 				case 'text':
-				case 'password':
+				case 'number':
 					echo wp_sprintf(
 						'<input type="%s" name="askaiwp_setting[%s]" value="%s" class="%s" /><p class="description">%s</p>',
 						esc_attr( $args['type'] ),
@@ -253,7 +323,7 @@ if ( ! class_exists( 'AskaiWP_Admin_Core' ) ) {
 						name="askaiwp_setting[<?php echo esc_attr( $field_name ); ?>]"
 					>
 						<option value="">
-							<?php esc_html_e( 'Select Option', 'askaiwp' ); ?>
+							<?php echo esc_html( $args['empty'] ); ?>
 						</option>
 						<?php if ( ! empty( $options ) ) : ?>
 							<?php foreach ( $options as $key => $option ) : ?>
@@ -271,47 +341,6 @@ if ( ! class_exists( 'AskaiWP_Admin_Core' ) ) {
 					<?php
 					break;
 			}
-		}
-
-		/**
-		 * Retrieves a list of available Gemini AI models from the Google Cloud API.
-		 *
-		 * @return array|false The list of available Gemini AI models or false if an error occurred.
-		 *                     Returns false if the API key is empty.
-		 */
-		public function askai_gemini_models() {
-
-			$options = get_option( 'askaiwp_setting' );
-
-			$api_key = ! empty( $options['gemini_api_key'] )
-				? $options['gemini_api_key']
-				: '';
-
-			if ( empty( $api_key ) ) {
-				return false;
-			}
-
-			$models = get_transient( 'askaiwp_gemini_models' );
-
-			if ( ! empty( $models ) ) {
-				return $models;
-			}
-
-			$url = 'https://generativelanguage.googleapis.com/v1/models?key=' . $api_key;
-
-			$response = wp_remote_get( $url );
-
-			if ( is_wp_error( $response ) ) {
-				return false;
-			}
-
-			$body   = json_decode( wp_remote_retrieve_body( $response ), true );
-			$models = ! empty( $body['models'] ) ? $body['models'] : false;
-			$models = wp_list_pluck( $models, 'displayName', 'name' );
-
-			set_transient( 'askaiwp_gemini_models', $models, 60 * 60 * 24 );
-
-			return $models;
 		}
 	}
 

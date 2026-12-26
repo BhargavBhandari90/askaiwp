@@ -7,6 +7,8 @@
  * Text Domain:     askaiwp
  * Domain Path:     /languages
  * Version:         1.0.0
+ * Requires at least: 7.0
+ * Requires PHP:    7.4
  * License:         GPL-2.0-or-later
  * License URI:     https://www.gnu.org/licenses/gpl-2.0.html
  *
@@ -65,7 +67,10 @@ if ( ! defined( 'ASKAI_MAIN_FILE' ) ) {
  */
 $files = array(
 	'app/includes/common-functions',
+	'app/includes/class-askaiwp-ai',
 	'app/main/class-askaiwp-core',
+	'app/main/class-askaiwp-rest',
+	'app/main/class-askaiwp-abilities',
 	'app/admin/class-askaiwp-admin-core',
 );
 
