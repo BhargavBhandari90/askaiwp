@@ -44,11 +44,24 @@ if ( ! class_exists( 'AskaiWP_Core' ) ) {
 		}
 
 		/**
+		 * Whether to show the chat on the current page.
+		 *
+		 * @return bool
+		 */
+		private function askai_show_chat() {
+			return is_single() && AskaiWP_AI::is_public_post( get_queried_object() ) && AskaiWP_AI::is_available();
+		}
+
+		/**
 		 * Add plugin style and script.
 		 *
 		 * @return void
 		 */
 		public function askai_enqueue_style_script() {
+
+			if ( ! $this->askai_show_chat() ) {
+				return;
+			}
 
 			$css_file = 'plugin.min.css';
 
@@ -76,8 +89,12 @@ if ( ! class_exists( 'AskaiWP_Core' ) ) {
 				true
 			);
 
+			// Every visitor can read these values, so never add keys or other private settings.
 			$args = array(
-				'settings' => get_option( 'askaiwp_setting' ),
+				'aiName'            => AskaiWP_AI::get_setting( 'ai_name' ),
+				'postId'            => get_queried_object_id(),
+				'endpoint'          => esc_url_raw( rest_url( 'askaiwp/v1/chat' ) ),
+				'maxQuestionLength' => AskaiWP_REST::MAX_QUESTION_LENGTH,
 			);
 
 			wp_localize_script(
@@ -94,7 +111,7 @@ if ( ! class_exists( 'AskaiWP_Core' ) ) {
 		 */
 		public function askaiwp_add_chat_container() {
 
-			if ( is_single() ) {
+			if ( $this->askai_show_chat() ) {
 				echo '<div id="askaiwp-root"></div>';
 			}
 		}

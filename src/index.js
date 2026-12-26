@@ -5,9 +5,9 @@ import { Button, Icon, TextareaControl } from '@wordpress/components';
 import { useState, createRoot, useRef, useEffect } from '@wordpress/element';
 import { closeSmall, send } from '@wordpress/icons';
 import chatIcon from './ai-bubble.png';
-import { GoogleGenAI } from '@google/genai';
 import Loader from './components/loader';
 import { parse } from 'marked';
+import DOMPurify from 'dompurify';
 import BubbleMessage from './components/bubble-message';
 
 function AskaiWPChat() {
@@ -18,32 +18,9 @@ function AskaiWPChat() {
 	const [ displayedText, setDisplayedText ] = useState( '' );
 	const [ showBubbleMessage, setShowBubbleMessage ] = useState( true );
 	const greeting = __( 'How can I help you today?', 'askaiwp' );
-	const aiName = AskaiWP.settings.ai_name || __( 'AI', 'askaiwp' );
-	const geminiModel =
-		AskaiWP.settings.gemini_model.replace( 'models/', '' ) ||
-		'gemini-1.5-flash';
+	const aiName = AskaiWP.aiName || __( 'AI', 'askaiwp' );
 	const messagesEndRef = useRef( null );
 	const chatboxRef = useRef( null );
-
-	const ai = new GoogleGenAI( {
-		apiKey: AskaiWP.settings.gemini_api_key || '',
-	} );
-
-	const aiPrompt =
-		AskaiWP.settings.gemini_prompt ||
-		`You are an AI assistant helping users understand the content of a webpage.
-
-Instructions:
-1. Answer the user's question based on the page content above
-2. If the question is directly related to the page content, provide a detailed and helpful response
-3. If the question is only partially related, acknowledge what you can answer from the page and suggest what might need additional context
-4. If the question is completely unrelated to the page content, politely redirect them to ask questions about the current page
-5. Use a friendly, conversational tone
-6. If referencing specific parts of the page, mention them clearly
-7. Anser from the above content only user ask question
-8. If user greets, don't provide answer from the content, just greet them back
-
-Please provide a clear, concise, and helpful response.`;
 
 	// Close chat on Esc.
 	useEffect( () => {
@@ -81,65 +58,43 @@ Please provide a clear, concise, and helpful response.`;
 	};
 
 	const handleSend = async () => {
-		if ( ! input.trim() ) {
+		const question = input.trim();
+
+		if ( ! question || loading ) {
 			return;
 		}
 
-		const userMessage = { sender: 'user', text: input };
-		const postContent =
-			document.querySelector( 'article.entry, .wp-block-post-title' )
-				.textContent || '';
-		const postTitle =
-			document.querySelector( 'h1.entry-title, .wp-block-post-title' )
-				.textContent || '';
-		const pageDetails = {
-			title: postTitle,
-			content: postContent,
-		};
-		setMessages( ( prev ) => [ ...prev, userMessage ] );
+		setMessages( ( prev ) => [
+			...prev,
+			{ sender: 'user', text: question },
+		] );
 		setInput( '' );
 		setLoading( true );
 
-		const prompt =
-			aiPrompt +
-			` Following is the page information:
-Page Title: ${ pageDetails.title }
-
-Page Content:
-${ pageDetails.content }
-
-User Question: ${ input }`;
+		let text = __(
+			'AI is not available at the moment. Please try again later!',
+			'askaiwp'
+		);
 
 		try {
-			const response = await ai.models.generateContent( {
-				model: geminiModel,
-				contents: prompt,
+			// No cookies or nonce: the chat is the same for every visitor.
+			const response = await window.fetch( AskaiWP.endpoint, {
+				method: 'POST',
+				credentials: 'omit',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify( {
+					post_id: Number( AskaiWP.postId ),
+					question,
+				} ),
 			} );
+			const data = await response.json();
 
-			const aiText =
-				response.text || 'Sorry, I could not generate a response.';
-
-			setMessages( ( prev ) => [
-				...prev,
-				{ sender: 'ai', text: parse( aiText ) },
-			] );
+			text = ( response.ok ? data.answer : data.message ) || text;
 		} catch ( error ) {
-			let errorMsg = __(
-				'AI is not available at the moment. Please try again later!',
-				'askaiwp'
-			);
-			if ( error?.code === 429 ) {
-				errorMsg = __(
-					'You are sending too many requests. Please wait a moment and try again.',
-					'askaiwp'
-				);
-			}
-			setMessages( ( prev ) => [
-				...prev,
-				{ sender: 'ai', text: errorMsg },
-			] );
+			// Keep the default message.
 		}
 
+		setMessages( ( prev ) => [ ...prev, { sender: 'ai', text } ] );
 		setLoading( false );
 	};
 
@@ -214,12 +169,20 @@ User Question: ${ input }`;
 											: aiName }
 										:{ ' ' }
 									</strong>
-									<div
-										className="askaiwp-text"
-										dangerouslySetInnerHTML={ {
-											__html: msg.text,
-										} }
-									/>
+									{ msg.sender === 'user' ? (
+										<div className="askaiwp-text">
+											{ msg.text }
+										</div>
+									) : (
+										<div
+											className="askaiwp-text"
+											dangerouslySetInnerHTML={ {
+												__html: DOMPurify.sanitize(
+													parse( msg.text )
+												),
+											} }
+										/>
+									) }
 								</div>
 							</div>
 						) ) }
@@ -231,6 +194,7 @@ User Question: ${ input }`;
 							__nextHasNoMarginBottom
 							value={ input }
 							onChange={ ( value ) => setInput( value ) }
+							maxLength={ AskaiWP.maxQuestionLength }
 							placeholder={ __(
 								'Type your question here…',
 								'askaiwp'
@@ -272,12 +236,14 @@ User Question: ${ input }`;
 	);
 }
 
-const domNode = createRoot( document.getElementById( 'askaiwp-root' ) );
-
 window.addEventListener(
 	'load',
 	function () {
-		domNode.render( <AskaiWPChat /> );
+		const container = document.getElementById( 'askaiwp-root' );
+
+		if ( container ) {
+			createRoot( container ).render( <AskaiWPChat /> );
+		}
 	},
 	false
 );
