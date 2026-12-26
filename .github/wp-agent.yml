@@ -1,0 +1,14 @@
+plugin:
+  slug: askaiwp
+  main_file: askaiwp.php
+  version_constant: ASKAI_VERSION
+source: wporg
+notify:
+  assignee: BhargavBhandari90
+triage:
+  min_confidence: 0.7                   # below this, a "genuine" verdict becomes "needs info"
+  max_topics_per_run: 5
+  max_topic_age_days: 7
+release:
+  bump: patch                           # or: minor, major
+  wporg_deploy: false                   # only the GitHub workflow can deploy, and it isn't installed
